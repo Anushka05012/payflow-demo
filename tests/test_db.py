@@ -23,6 +23,8 @@ def test_saves_and_finds_a_payment(db):
     key = f"test-{uuid.uuid4()}"
     payment_id = db.save_payment(key, "c-1", 50_000, "INR", "ch_1")
     assert db.find_payment(key) == {"id": payment_id, "charge_id": "ch_1", "amount": 50_000, "currency": "INR"}
+    with db.connection() as conn:
+        assert conn.execute("SELECT fee_paise FROM payments WHERE id = %s", (payment_id,)).fetchone() == (1_300,)
 
 
 def test_idempotency_key_is_unique(db):

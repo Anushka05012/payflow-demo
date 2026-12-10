@@ -6,6 +6,8 @@ import queue
 
 import psycopg
 
+from .fees import gateway_fee
+
 LOCK_TIMEOUT = os.getenv("PAYFLOW_DB_LOCK_TIMEOUT", "2s")
 STATEMENT_TIMEOUT = os.getenv("PAYFLOW_DB_STATEMENT_TIMEOUT", "10s")
 
@@ -51,9 +53,9 @@ class Database:
     def save_payment(self, idempotency_key: str, customer: str, amount: int, currency: str, charge_id: str) -> int:
         with self.connection() as conn:
             row = conn.execute(
-                "INSERT INTO payments (idempotency_key, customer, amount_paise, currency, charge_id) "
-                "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (idempotency_key, customer, amount, currency, charge_id)).fetchone()
+                "INSERT INTO payments (idempotency_key, customer, amount_paise, currency, charge_id, fee_paise) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (idempotency_key, customer, amount, currency, charge_id, gateway_fee(amount))).fetchone()
         return row[0]
 
     def refunded_amount(self, payment_id: int) -> int:
