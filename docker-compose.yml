@@ -1,0 +1,125 @@
+# PayFlow in a production-like setup on one machine, with the tools a team would run around it:
+#
+#   payflow-api    the HTTP API (image built per commit by ops/deploy.py)     http://localhost:8080
+#   payflow-db     PostgreSQL 16, logging lock waits, slow queries and errors
+#   alloy          Grafana Alloy: ships the logs of every container labelled aeip.source to Loki
+#   loki           Grafana Loki: log storage, queried by AEIP's Loki connector  http://localhost:3110
+#   prometheus     scrapes /metrics and evaluates the alert rules                http://localhost:9090
+#   alertmanager   sends firing and resolved alerts to AEIP's webhook            http://localhost:9093
+#   grafana        logs and metrics in one UI (anonymous admin, local only)     http://localhost:3300
+#
+# Start: docker compose up -d   Release a commit: python ops/deploy.py <commit>   See docs/operations.md.
+
+name: payflow
+
+x-payflow-image: &payflow-image
+  image: payflow-api:${PAYFLOW_VERSION:-dev}
+  build:
+    context: .
+    args:
+      PAYFLOW_VERSION: ${PAYFLOW_VERSION:-dev}
+
+services:
+  payflow-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: payflow
+      POSTGRES_PASSWORD: payflow-local-only
+      POSTGRES_DB: payflow
+    # Empty log_line_prefix: the log shipper adds the timestamp. Lock waits over 1 s, statements over 1 s
+    # and every error are logged.
+    command: ["postgres", "-c", "log_line_prefix=", "-c", "log_lock_waits=on", "-c", "deadlock_timeout=1s",
+              "-c", "log_min_duration_statement=1000", "-c", "log_checkpoints=off"]
+    labels:
+      aeip.source: database
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - payflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payflow -d payflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  payflow-api:
+    <<: *payflow-image
+    environment:
+      DATABASE_URL: postgresql://payflow:payflow-local-only@payflow-db:5432/payflow
+      PAYFLOW_VERSION: ${PAYFLOW_VERSION:-dev}
+    labels:
+      aeip.source: app
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      payflow-db:
+        condition: service_healthy
+
+  # Runs only when called: docker compose run --rm payflow-migrate (ops/deploy.py does this).
+  payflow-migrate:
+    <<: *payflow-image
+    command: ["python", "-m", "payflow.migrate"]
+    environment:
+      DATABASE_URL: postgresql://payflow:payflow-local-only@payflow-db:5432/payflow
+      PAYFLOW_LOG_FLUSH_SECONDS: "10"  # Alloy needs a few seconds to find and read a short-lived container
+    labels:
+      aeip.source: database
+      aeip.service: payflow-db
+    profiles: ["tools"]
+    depends_on:
+      payflow-db:
+        condition: service_healthy
+
+  loki:
+    image: grafana/loki:3.5.3
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports:
+      - "127.0.0.1:3110:3100"
+    volumes:
+      - loki-data:/loki
+
+  alloy:
+    image: grafana/alloy:v1.10.2
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy/data"]
+    volumes:
+      - ./ops/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./ops/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./ops/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "127.0.0.1:9093:9093"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:3300:3000"
+
+volumes:
+  payflow-db:
+  loki-data:
+  alloy-data:
+  prometheus-data:

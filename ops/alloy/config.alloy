@@ -1,0 +1,54 @@
+// Ship the logs of PayFlow's containers to Loki. Only containers with the Docker label `aeip.source`
+// are read. Labels on every stream:
+//   service      the compose service, or the container's `aeip.service` label
+//   aeip_source  app or database: tells AEIP's Loki connector how to read the lines
+//   env          production
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "2s"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=payflow"]
+  }
+}
+
+discovery.relabel "payflow" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_aeip_source"]
+    regex         = ".+"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_aeip_source"]
+    target_label  = "aeip_source"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_aeip_service"]
+    regex         = "(.+)"
+    target_label  = "service"
+  }
+  rule {
+    target_label = "env"
+    replacement  = "production"
+  }
+}
+
+loki.source.docker "payflow" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.payflow.output
+  refresh_interval = "2s"
+  forward_to       = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

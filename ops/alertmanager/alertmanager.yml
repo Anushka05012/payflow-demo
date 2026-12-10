@@ -1,0 +1,14 @@
+# Every firing and resolved alert goes to AEIP's Alertmanager webhook.
+# If AEIP runs elsewhere, or with AEIP_INGEST_KEY set, change the url (add &key=<AEIP_INGEST_KEY>).
+route:
+  receiver: aeip
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 1h
+
+receivers:
+  - name: aeip
+    webhook_configs:
+      - url: http://host.docker.internal:8001/api/events/alertmanager?repository=Anushka05012/payflow-demo
+        send_resolved: true

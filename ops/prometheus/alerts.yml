@@ -1,0 +1,26 @@
+groups:
+  - name: payflow
+    rules:
+      - alert: PayFlowPaymentErrors
+        expr: |
+          sum(rate(payflow_http_requests_total{route="/payments",status=~"5.."}[1m]))
+            / sum(rate(payflow_http_requests_total{route="/payments"}[1m])) > 0.05
+        for: 30s
+        labels:
+          severity: critical
+          service: payflow-api
+          env: production
+        annotations:
+          summary: PayFlow payment error rate above 5%
+          description: "{{ $value | humanizePercentage }} of payment requests are failing with 5xx."
+
+      - alert: PayFlowDatabaseLockTimeouts
+        expr: sum(rate(payflow_db_errors_total{kind="lock_timeout"}[1m])) > 0.1
+        for: 20s
+        labels:
+          severity: critical
+          service: payflow-db
+          env: production
+        annotations:
+          summary: PayFlow database queries are timing out on locks
+          description: "{{ $value | printf \"%.1f\" }} lock timeouts per second on the payments database."
