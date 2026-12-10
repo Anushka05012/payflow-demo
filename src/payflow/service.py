@@ -3,6 +3,7 @@
 from .gateway import FakeGateway, GatewayError
 
 MAX_ATTEMPTS = 3
+SUPPORTED_CURRENCIES = {"INR", "USD", "EUR", "GBP", "SGD"}
 
 
 class PaymentService:
@@ -10,9 +11,11 @@ class PaymentService:
         self.gateway = gateway
         self._processed: dict[str, str] = {}
 
-    def process_payment(self, amount: int, idempotency_key: str) -> str:
+    def process_payment(self, amount: int, idempotency_key: str, currency: str = "INR") -> str:
         if amount <= 0:
             raise ValueError("amount must be positive")
+        if currency not in SUPPORTED_CURRENCIES:
+            raise ValueError(f"unsupported currency {currency}")
         previous = self._processed.get(idempotency_key)
         if previous:
             return previous

@@ -33,3 +33,8 @@ def test_gives_up_after_max_attempts():
 
     with pytest.raises(GatewayError):
         PaymentService(FakeGateway(fail_times=5)).process_payment(10_000, "order-4")
+
+
+def test_rejects_unknown_currency():
+    with pytest.raises(ValueError, match="currency"):
+        PaymentService(FakeGateway()).process_payment(10_000, "order-5", currency="XYZ")
