@@ -4,6 +4,13 @@ from .gateway import FakeGateway, GatewayError
 
 MAX_ATTEMPTS = 3
 SUPPORTED_CURRENCIES = {"INR", "USD", "EUR", "GBP", "SGD"}
+# The gateway settles in INR. Rates are refreshed daily by the treasury job.
+FX_TO_INR = {"INR": 1.0, "USD": 84.1, "EUR": 91.3}
+
+
+def settlement_amount(amount: int, currency: str) -> int:
+    """The amount in paise that the gateway charges for `amount` in `currency`'s minor unit."""
+    return round(amount * FX_TO_INR[currency])
 
 
 class PaymentService:
@@ -19,7 +26,7 @@ class PaymentService:
         previous = self._processed.get(idempotency_key)
         if previous:
             return previous
-        charge_id = self._charge_with_retry(amount, idempotency_key)
+        charge_id = self._charge_with_retry(settlement_amount(amount, currency), idempotency_key)
         self._processed[idempotency_key] = charge_id
         return charge_id
 

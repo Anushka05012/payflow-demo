@@ -38,3 +38,9 @@ def test_gives_up_after_max_attempts():
 def test_rejects_unknown_currency():
     with pytest.raises(ValueError, match="currency"):
         PaymentService(FakeGateway()).process_payment(10_000, "order-5", currency="XYZ")
+
+
+def test_settles_foreign_currencies_in_inr():
+    gateway = FakeGateway()
+    PaymentService(gateway).process_payment(100, "order-6", currency="USD")
+    assert gateway.charges[0]["amount"] == 8_410
