@@ -18,9 +18,42 @@ jobs:
       - name: Run tests
         run: pytest -q
 
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: payflow
+          POSTGRES_PASSWORD: payflow
+          POSTGRES_DB: payflow
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U payflow" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://payflow:payflow@localhost:5432/payflow
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Apply migrations to an empty database
+        run: python -m payflow.migrate
+      - name: Re-run migrations (must change nothing)
+        run: python -m payflow.migrate
+      - name: Migration status
+        run: python -m payflow.migrate --status
+      - name: Database tests
+        run: pytest -q tests/test_db.py
+      - name: Schema after migrations
+        run: psql "$DATABASE_URL" -c '\d payments' -c '\d refunds'
+
   deploy:
     if: github.event_name == 'push'
-    needs: test
+    needs: [test, database]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
