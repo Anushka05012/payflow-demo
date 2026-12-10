@@ -34,6 +34,23 @@ python ops/traffic.py                      # customer traffic until Ctrl+C
 
 The image is built from `git archive <commit>`, so uncommitted changes are never released.
 
+## The incident story
+
+`python ops/scenario.py all` runs the whole story in about 70 minutes (or run the steps one at a time):
+
+1. **setup**: starts the stack, releases the baseline and adds 4 million historical payments.
+2. **db-incident**: releases *Record gateway fees on every payment*. Its migration adds a column and
+   backfills every row inside one transaction. That holds an exclusive lock on `payments` for about a minute,
+   so requests time out on the lock: PostgreSQL logs `canceling statement due to lock timeout`, the API
+   returns 503, and both alerts fire. The errors stop when the migration finishes. CI could not catch this:
+   its database is empty, so the same migration takes milliseconds there.
+3. A 50-minute quiet gap, so the two incidents stay separate.
+4. **deploy-incident**: releases *Settle every payment in INR*. CI is green, but the exchange-rate table
+   has no GBP or SGD, so about 20% of payments fail with `KeyError` in `src/payflow/service.py`. The payment
+   error alert fires, and after 7 minutes the release is rolled back. The errors stop.
+
+`python ops/scenario.py reset` deletes the stack's data, for a clean run.
+
 ## Connecting AEIP
 
 - **Alertmanager**: already configured in `ops/alertmanager/alertmanager.yml` to post to
